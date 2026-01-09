@@ -2,6 +2,27 @@
 
 A production-grade system for collecting, normalising, and analysing utilisation data for UK public ultra-rapid EV chargers (≥100kW).
 
+## Quick Deploy to Vercel
+
+Deploy the dashboard instantly with demo data:
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/YOUR_USERNAME/CPO-APP)
+
+Or manually:
+
+```bash
+# Install Vercel CLI
+npm i -g vercel
+
+# Deploy (from project root)
+vercel
+
+# Deploy to production
+vercel --prod
+```
+
+The demo mode shows realistic sample data for UK CPO networks. To connect real data, set `DEMO_MODE=false` and configure `DATABASE_URL` in Vercel environment variables.
+
 ## Overview
 
 This platform enables commercial-grade analysis of UK Charge Point Operator (CPO) networks by:

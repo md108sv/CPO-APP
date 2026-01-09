@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UK EV Charger Analytics</title>
+
+    <!-- Plotly.js -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+
+    <!-- Leaflet for maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: #0f172a;
+            color: #e2e8f0;
+            min-height: 100vh;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            border-bottom: 1px solid #334155;
+            padding: 1.5rem 2rem;
+        }
+
+        .header h1 {
+            font-size: 1.75rem;
+            font-weight: 600;
+            color: #f8fafc;
+        }
+
+        .header p {
+            color: #94a3b8;
+            margin-top: 0.25rem;
+        }
+
+        .demo-badge {
+            display: inline-block;
+            background: #fbbf24;
+            color: #1e293b;
+            padding: 0.25rem 0.75rem;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            margin-left: 1rem;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        .filters {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 2rem;
+            flex-wrap: wrap;
+        }
+
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+        }
+
+        .filter-group label {
+            font-size: 0.875rem;
+            color: #94a3b8;
+        }
+
+        select {
+            background: #1e293b;
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            font-size: 0.875rem;
+            cursor: pointer;
+        }
+
+        select:hover {
+            border-color: #3b82f6;
+        }
+
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .kpi-card {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 1.5rem;
+        }
+
+        .kpi-card .label {
+            font-size: 0.875rem;
+            color: #94a3b8;
+            margin-bottom: 0.5rem;
+        }
+
+        .kpi-card .value {
+            font-size: 2rem;
+            font-weight: 700;
+            color: #f8fafc;
+        }
+
+        .kpi-card .unit {
+            font-size: 1rem;
+            color: #64748b;
+            margin-left: 0.25rem;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid #334155;
+            padding-bottom: 0.5rem;
+        }
+
+        .tab {
+            background: transparent;
+            border: none;
+            color: #94a3b8;
+            padding: 0.75rem 1.5rem;
+            font-size: 0.875rem;
+            cursor: pointer;
+            border-radius: 0.5rem 0.5rem 0 0;
+            transition: all 0.2s;
+        }
+
+        .tab:hover {
+            color: #e2e8f0;
+            background: #334155;
+        }
+
+        .tab.active {
+            color: #3b82f6;
+            background: #1e3a5f;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .chart-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+            gap: 1.5rem;
+        }
+
+        .chart-card {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 1rem;
+            padding: 1.5rem;
+        }
+
+        .chart-card h3 {
+            font-size: 1rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+            color: #f8fafc;
+        }
+
+        .chart-container {
+            height: 350px;
+        }
+
+        .full-width {
+            grid-column: 1 / -1;
+        }
+
+        #map {
+            height: 500px;
+            border-radius: 0.5rem;
+        }
+
+        .table-container {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 0.75rem 1rem;
+            text-align: left;
+            border-bottom: 1px solid #334155;
+        }
+
+        th {
+            color: #94a3b8;
+            font-weight: 500;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+        }
+
+        td {
+            font-size: 0.875rem;
+        }
+
+        tr:hover {
+            background: #334155;
+        }
+
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 200px;
+            color: #64748b;
+        }
+
+        .util-bar {
+            width: 100px;
+            height: 8px;
+            background: #334155;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .util-bar-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 0.3s;
+        }
+
+        .util-low { background: #22c55e; }
+        .util-medium { background: #f59e0b; }
+        .util-high { background: #ef4444; }
+
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+
+            .chart-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .kpi-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <h1>UK Ultra-Rapid EV Charger Analytics <span class="demo-badge">DEMO DATA</span></h1>
+        <p>Real-time utilisation analysis of public 100kW+ charging infrastructure</p>
+    </header>
+
+    <main class="container">
+        <!-- Filters -->
+        <div class="filters">
+            <div class="filter-group">
+                <label>CPO Filter</label>
+                <select id="cpo-filter">
+                    <option value="">All CPOs</option>
+                </select>
+            </div>
+            <div class="filter-group">
+                <label>Time Range</label>
+                <select id="time-filter">
+                    <option value="7">Last 7 days</option>
+                    <option value="14">Last 14 days</option>
+                    <option value="30">Last 30 days</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- KPIs -->
+        <div class="kpi-grid" id="kpis">
+            <div class="kpi-card">
+                <div class="label">Total CPOs</div>
+                <div class="value"><span id="kpi-cpos">-</span></div>
+            </div>
+            <div class="kpi-card">
+                <div class="label">Total Sites</div>
+                <div class="value"><span id="kpi-sites">-</span></div>
+            </div>
+            <div class="kpi-card">
+                <div class="label">Ultra-Rapid Connectors</div>
+                <div class="value"><span id="kpi-connectors">-</span></div>
+            </div>
+            <div class="kpi-card">
+                <div class="label">Total Capacity</div>
+                <div class="value"><span id="kpi-power">-</span><span class="unit">MW</span></div>
+            </div>
+            <div class="kpi-card">
+                <div class="label">Avg Availability</div>
+                <div class="value"><span id="kpi-availability">-</span><span class="unit">%</span></div>
+            </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tabs">
+            <button class="tab active" data-tab="overview">Overview</button>
+            <button class="tab" data-tab="trends">Utilisation Trends</button>
+            <button class="tab" data-tab="sites">Site Map</button>
+            <button class="tab" data-tab="profiles">Load Profiles</button>
+        </div>
+
+        <!-- Tab Content: Overview -->
+        <div class="tab-content active" id="tab-overview">
+            <div class="chart-grid">
+                <div class="chart-card">
+                    <h3>Connector Count by CPO</h3>
+                    <div class="chart-container" id="chart-cpo-connectors"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Current Status Distribution</h3>
+                    <div class="chart-container" id="chart-status"></div>
+                </div>
+                <div class="chart-card full-width">
+                    <h3>CPO Network Summary</h3>
+                    <div class="table-container" id="cpo-table"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab Content: Trends -->
+        <div class="tab-content" id="tab-trends">
+            <div class="chart-grid">
+                <div class="chart-card full-width">
+                    <h3>Utilisation Rate Over Time</h3>
+                    <div class="chart-container" id="chart-utilisation"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Availability Rate</h3>
+                    <div class="chart-container" id="chart-availability"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Reliability Rate</h3>
+                    <div class="chart-container" id="chart-reliability"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab Content: Sites -->
+        <div class="tab-content" id="tab-sites">
+            <div class="chart-grid">
+                <div class="chart-card full-width">
+                    <h3>Site Locations (coloured by utilisation)</h3>
+                    <div id="map"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Highest Utilisation Sites</h3>
+                    <div class="table-container" id="top-sites-table"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Lowest Utilisation Sites</h3>
+                    <div class="table-container" id="bottom-sites-table"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab Content: Profiles -->
+        <div class="tab-content" id="tab-profiles">
+            <div class="chart-grid">
+                <div class="chart-card full-width">
+                    <h3>Weekly Utilisation Heatmap</h3>
+                    <div class="chart-container" id="chart-heatmap"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Average Daily Profile</h3>
+                    <div class="chart-container" id="chart-daily-profile"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Weekday vs Weekend</h3>
+                    <div class="chart-container" id="chart-weekday-weekend"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // API base URL
+        const API_BASE = '/api';
+
+        // State
+        let cpoData = [];
+        let sitesData = [];
+        let map = null;
+        let markers = [];
+
+        // Plotly dark theme
+        const plotlyLayout = {
+            paper_bgcolor: 'transparent',
+            plot_bgcolor: 'transparent',
+            font: { color: '#94a3b8' },
+            margin: { t: 20, r: 20, b: 40, l: 50 },
+            xaxis: {
+                gridcolor: '#334155',
+                zerolinecolor: '#334155',
+            },
+            yaxis: {
+                gridcolor: '#334155',
+                zerolinecolor: '#334155',
+            },
+        };
+
+        const plotlyConfig = {
+            displayModeBar: false,
+            responsive: true,
+        };
+
+        // Tab switching
+        document.querySelectorAll('.tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+
+                tab.classList.add('active');
+                document.getElementById(`tab-${tab.dataset.tab}`).classList.add('active');
+
+                // Initialize map when sites tab is shown
+                if (tab.dataset.tab === 'sites' && !map) {
+                    initMap();
+                }
+            });
+        });
+
+        // Filter changes
+        document.getElementById('cpo-filter').addEventListener('change', loadAllData);
+        document.getElementById('time-filter').addEventListener('change', loadAllData);
+
+        // Format number with commas
+        function formatNumber(num) {
+            return num.toLocaleString();
+        }
+
+        // Get utilization color
+        function getUtilColor(util) {
+            if (util < 0.4) return '#22c55e';
+            if (util < 0.7) return '#f59e0b';
+            return '#ef4444';
+        }
+
+        // Load CPO data
+        async function loadCPOs() {
+            try {
+                const response = await fetch(`${API_BASE}/cpos`);
+                cpoData = await response.json();
+
+                // Update KPIs
+                document.getElementById('kpi-cpos').textContent = cpoData.length;
+                document.getElementById('kpi-sites').textContent = formatNumber(
+                    cpoData.reduce((sum, c) => sum + c.site_count, 0)
+                );
+                document.getElementById('kpi-connectors').textContent = formatNumber(
+                    cpoData.reduce((sum, c) => sum + c.ultra_rapid_count, 0)
+                );
+                document.getElementById('kpi-power').textContent = (
+                    cpoData.reduce((sum, c) => sum + c.total_power_kw, 0) / 1000
+                ).toFixed(1);
+                document.getElementById('kpi-availability').textContent = (
+                    cpoData.reduce((sum, c) => sum + c.current_availability, 0) / cpoData.length * 100
+                ).toFixed(1);
+
+                // Populate filter
+                const filter = document.getElementById('cpo-filter');
+                filter.innerHTML = '<option value="">All CPOs</option>';
+                cpoData.forEach(cpo => {
+                    filter.innerHTML += `<option value="${cpo.slug}">${cpo.cpo_name}</option>`;
+                });
+
+                // Update charts
+                updateCPOChart();
+                updateCPOTable();
+            } catch (error) {
+                console.error('Error loading CPOs:', error);
+            }
+        }
+
+        // Update CPO bar chart
+        function updateCPOChart() {
+            const data = [{
+                x: cpoData.map(c => c.cpo_name),
+                y: cpoData.map(c => c.ultra_rapid_count),
+                type: 'bar',
+                marker: {
+                    color: cpoData.map(c => getUtilColor(c.current_availability)),
+                },
+            }];
+
+            Plotly.newPlot('chart-cpo-connectors', data, {
+                ...plotlyLayout,
+                xaxis: { ...plotlyLayout.xaxis, tickangle: -45 },
+            }, plotlyConfig);
+        }
+
+        // Update CPO table
+        function updateCPOTable() {
+            const table = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>CPO</th>
+                            <th>Sites</th>
+                            <th>Connectors</th>
+                            <th>Capacity (kW)</th>
+                            <th>Availability</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${cpoData.map(c => `
+                            <tr>
+                                <td>${c.cpo_name}</td>
+                                <td>${formatNumber(c.site_count)}</td>
+                                <td>${formatNumber(c.connector_count)}</td>
+                                <td>${formatNumber(c.total_power_kw)}</td>
+                                <td>
+                                    <div class="util-bar">
+                                        <div class="util-bar-fill ${c.current_availability < 0.4 ? 'util-high' : c.current_availability < 0.7 ? 'util-medium' : 'util-low'}"
+                                             style="width: ${c.current_availability * 100}%"></div>
+                                    </div>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+            document.getElementById('cpo-table').innerHTML = table;
+        }
+
+        // Load status distribution
+        async function loadStatus() {
+            try {
+                const response = await fetch(`${API_BASE}/status`);
+                const data = await response.json();
+
+                // Group by CPO for sunburst
+                const statusColors = {
+                    'available': '#22c55e',
+                    'occupied': '#3b82f6',
+                    'charging': '#3b82f6',
+                    'out_of_service': '#ef4444',
+                    'offline': '#64748b',
+                };
+
+                const chartData = [{
+                    type: 'sunburst',
+                    labels: ['All', ...new Set(data.map(d => d.cpo_name)), ...data.map(d => d.status)],
+                    parents: ['', ...Array(new Set(data.map(d => d.cpo_name)).size).fill('All'), ...data.map(d => d.cpo_name)],
+                    values: [data.reduce((s, d) => s + d.count, 0), ...data.map(d => d.count)],
+                    marker: {
+                        colors: ['#334155', ...data.map(d => statusColors[d.status] || '#64748b')],
+                    },
+                    branchvalues: 'total',
+                }];
+
+                Plotly.newPlot('chart-status', chartData, {
+                    ...plotlyLayout,
+                    margin: { t: 10, r: 10, b: 10, l: 10 },
+                }, plotlyConfig);
+            } catch (error) {
+                console.error('Error loading status:', error);
+            }
+        }
+
+        // Load utilisation time series
+        async function loadUtilisation() {
+            try {
+                const cpo = document.getElementById('cpo-filter').value;
+                const days = document.getElementById('time-filter').value;
+
+                const url = `${API_BASE}/utilisation?days=${days}${cpo ? `&cpo=${cpo}` : ''}`;
+                const response = await fetch(url);
+                const data = await response.json();
+
+                // Group by CPO
+                const byCPO = {};
+                data.forEach(d => {
+                    if (!byCPO[d.cpo_name]) byCPO[d.cpo_name] = [];
+                    byCPO[d.cpo_name].push(d);
+                });
+
+                // Utilisation chart
+                const utilTraces = Object.entries(byCPO).map(([name, points]) => ({
+                    x: points.map(p => p.timestamp),
+                    y: points.map(p => p.utilisation_rate),
+                    type: 'scatter',
+                    mode: 'lines',
+                    name,
+                }));
+
+                Plotly.newPlot('chart-utilisation', utilTraces, {
+                    ...plotlyLayout,
+                    yaxis: { ...plotlyLayout.yaxis, tickformat: '.0%' },
+                    legend: { orientation: 'h', y: -0.2 },
+                }, plotlyConfig);
+
+                // Availability chart
+                const availTraces = Object.entries(byCPO).map(([name, points]) => ({
+                    x: points.map(p => p.timestamp),
+                    y: points.map(p => p.availability_rate),
+                    type: 'scatter',
+                    mode: 'lines',
+                    name,
+                }));
+
+                Plotly.newPlot('chart-availability', availTraces, {
+                    ...plotlyLayout,
+                    yaxis: { ...plotlyLayout.yaxis, tickformat: '.0%' },
+                    showlegend: false,
+                }, plotlyConfig);
+
+                // Reliability chart
+                const reliabTraces = Object.entries(byCPO).map(([name, points]) => ({
+                    x: points.map(p => p.timestamp),
+                    y: points.map(p => p.reliability_rate),
+                    type: 'scatter',
+                    mode: 'lines',
+                    name,
+                }));
+
+                Plotly.newPlot('chart-reliability', reliabTraces, {
+                    ...plotlyLayout,
+                    yaxis: { ...plotlyLayout.yaxis, tickformat: '.0%' },
+                    showlegend: false,
+                }, plotlyConfig);
+            } catch (error) {
+                console.error('Error loading utilisation:', error);
+            }
+        }
+
+        // Load sites
+        async function loadSites() {
+            try {
+                const cpo = document.getElementById('cpo-filter').value;
+                const url = `${API_BASE}/sites${cpo ? `?cpo=${cpo}` : ''}`;
+                const response = await fetch(url);
+                sitesData = await response.json();
+
+                // Update tables
+                updateSitesTables();
+
+                // Update map if visible
+                if (map) {
+                    updateMapMarkers();
+                }
+            } catch (error) {
+                console.error('Error loading sites:', error);
+            }
+        }
+
+        // Update sites tables
+        function updateSitesTables() {
+            const sorted = [...sitesData].sort((a, b) => b.avg_utilisation - a.avg_utilisation);
+            const top10 = sorted.slice(0, 10);
+            const bottom10 = sorted.filter(s => s.avg_utilisation > 0).slice(-10).reverse();
+
+            const makeTable = (sites) => `
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Site</th>
+                            <th>CPO</th>
+                            <th>Connectors</th>
+                            <th>Utilisation</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${sites.map(s => `
+                            <tr>
+                                <td>${s.site_name}</td>
+                                <td>${s.cpo_name}</td>
+                                <td>${s.connector_count}</td>
+                                <td>${(s.avg_utilisation * 100).toFixed(1)}%</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+
+            document.getElementById('top-sites-table').innerHTML = makeTable(top10);
+            document.getElementById('bottom-sites-table').innerHTML = makeTable(bottom10);
+        }
+
+        // Initialize map
+        function initMap() {
+            map = L.map('map').setView([53.5, -1.5], 6);
+
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+            }).addTo(map);
+
+            updateMapMarkers();
+        }
+
+        // Update map markers
+        function updateMapMarkers() {
+            // Clear existing markers
+            markers.forEach(m => map.removeLayer(m));
+            markers = [];
+
+            // Add new markers
+            sitesData.forEach(site => {
+                const color = getUtilColor(site.avg_utilisation);
+                const marker = L.circleMarker([site.latitude, site.longitude], {
+                    radius: Math.max(6, Math.min(15, site.connector_count)),
+                    fillColor: color,
+                    color: '#fff',
+                    weight: 1,
+                    opacity: 0.8,
+                    fillOpacity: 0.7,
+                });
+
+                marker.bindPopup(`
+                    <strong>${site.site_name}</strong><br>
+                    CPO: ${site.cpo_name}<br>
+                    Connectors: ${site.connector_count}<br>
+                    Utilisation: ${(site.avg_utilisation * 100).toFixed(1)}%
+                `);
+
+                marker.addTo(map);
+                markers.push(marker);
+            });
+        }
+
+        // Load hourly profiles
+        async function loadProfiles() {
+            try {
+                const cpo = document.getElementById('cpo-filter').value;
+                const url = `${API_BASE}/hourly-profile${cpo ? `?cpo=${cpo}` : ''}`;
+                const response = await fetch(url);
+                const data = await response.json();
+
+                // Build heatmap data
+                const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                const hours = Array.from({ length: 24 }, (_, i) => i);
+
+                const z = days.map((_, dayIdx) =>
+                    hours.map(hour => {
+                        const point = data.find(d => d.day === dayIdx && d.hour === hour);
+                        return point ? point.avg_utilisation : 0;
+                    })
+                );
+
+                Plotly.newPlot('chart-heatmap', [{
+                    z,
+                    x: hours,
+                    y: days,
+                    type: 'heatmap',
+                    colorscale: [[0, '#22c55e'], [0.5, '#f59e0b'], [1, '#ef4444']],
+                    reversescale: true,
+                }], {
+                    ...plotlyLayout,
+                    xaxis: { ...plotlyLayout.xaxis, title: 'Hour of Day' },
+                    yaxis: { ...plotlyLayout.yaxis, title: '' },
+                }, plotlyConfig);
+
+                // Daily profile (average across all days)
+                const hourlyAvg = hours.map(hour => {
+                    const points = data.filter(d => d.hour === hour);
+                    return points.length ? points.reduce((s, p) => s + p.avg_utilisation, 0) / points.length : 0;
+                });
+
+                Plotly.newPlot('chart-daily-profile', [{
+                    x: hours,
+                    y: hourlyAvg,
+                    type: 'scatter',
+                    mode: 'lines',
+                    fill: 'tozeroy',
+                    line: { color: '#3b82f6' },
+                }], {
+                    ...plotlyLayout,
+                    xaxis: { ...plotlyLayout.xaxis, title: 'Hour' },
+                    yaxis: { ...plotlyLayout.yaxis, title: 'Utilisation', tickformat: '.0%' },
+                }, plotlyConfig);
+
+                // Weekday vs weekend
+                const weekdayAvg = hours.map(hour => {
+                    const points = data.filter(d => d.hour === hour && d.day >= 1 && d.day <= 5);
+                    return points.length ? points.reduce((s, p) => s + p.avg_utilisation, 0) / points.length : 0;
+                });
+
+                const weekendAvg = hours.map(hour => {
+                    const points = data.filter(d => d.hour === hour && (d.day === 0 || d.day === 6));
+                    return points.length ? points.reduce((s, p) => s + p.avg_utilisation, 0) / points.length : 0;
+                });
+
+                Plotly.newPlot('chart-weekday-weekend', [
+                    { x: hours, y: weekdayAvg, name: 'Weekday', type: 'scatter', mode: 'lines' },
+                    { x: hours, y: weekendAvg, name: 'Weekend', type: 'scatter', mode: 'lines' },
+                ], {
+                    ...plotlyLayout,
+                    xaxis: { ...plotlyLayout.xaxis, title: 'Hour' },
+                    yaxis: { ...plotlyLayout.yaxis, title: 'Utilisation', tickformat: '.0%' },
+                    legend: { orientation: 'h', y: -0.2 },
+                }, plotlyConfig);
+            } catch (error) {
+                console.error('Error loading profiles:', error);
+            }
+        }
+
+        // Load all data
+        async function loadAllData() {
+            await Promise.all([
+                loadCPOs(),
+                loadStatus(),
+                loadUtilisation(),
+                loadSites(),
+                loadProfiles(),
+            ]);
+        }
+
+        // Initialize
+        loadAllData();
+    </script>
+</body>
+</html>
