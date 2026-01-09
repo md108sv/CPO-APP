@@ -1,0 +1,124 @@
+version: '3.8'
+
+services:
+  # PostgreSQL with TimescaleDB
+  db:
+    image: timescale/timescaledb:latest-pg15
+    container_name: cpo-db
+    environment:
+      POSTGRES_USER: cpo_user
+      POSTGRES_PASSWORD: cpo_password
+      POSTGRES_DB: cpo_analytics
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cpo_user -d cpo_analytics"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for caching and task queues
+  redis:
+    image: redis:7-alpine
+    container_name: cpo-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Main application (ingestion service)
+  ingestion:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cpo-ingestion
+    command: python -m src.cli ingest --continuous --interval 300
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_USER=cpo_user
+      - DB_PASSWORD=cpo_password
+      - DB_NAME=cpo_analytics
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Aggregation service (runs hourly)
+  aggregator:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cpo-aggregator
+    command: >
+      sh -c "while true; do
+        python -m src.cli aggregate --hours 2;
+        sleep 3600;
+      done"
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_USER=cpo_user
+      - DB_PASSWORD=cpo_password
+      - DB_NAME=cpo_analytics
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Dashboard
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cpo-dashboard
+    command: streamlit run src/dashboard/app.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
+    ports:
+      - "8501:8501"
+    environment:
+      - DATABASE_URL=postgresql://cpo_user:cpo_password@db:5432/cpo_analytics
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Database migrations (run once)
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cpo-migrate
+    command: python -m src.cli db-upgrade
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_USER=cpo_user
+      - DB_PASSWORD=cpo_password
+      - DB_NAME=cpo_analytics
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  default:
+    name: cpo-network
