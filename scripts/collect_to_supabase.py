@@ -35,7 +35,10 @@ def get_db_connection():
 
     try:
         import psycopg2
-        return psycopg2.connect(DATABASE_URL)
+        # Supabase requires SSL
+        conn = psycopg2.connect(DATABASE_URL, sslmode='require')
+        print("Successfully connected to database")
+        return conn
     except Exception as e:
         print(f"ERROR: Failed to connect to database: {e}")
         return None
