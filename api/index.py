@@ -17,6 +17,39 @@ from pydantic import BaseModel
 # Check if we're in demo mode (no database)
 DEMO_MODE = os.environ.get("DEMO_MODE", "true").lower() == "true"
 DATABASE_URL = os.environ.get("DATABASE_URL")
+SQLITE_DB_PATH = os.environ.get("SQLITE_DB_PATH", "data/charger_status.db")
+
+# Try to load SQLite storage for collected data
+_sqlite_storage = None
+
+def get_sqlite_storage():
+    """Get SQLite storage if available and has data."""
+    global _sqlite_storage
+    if _sqlite_storage is not None:
+        return _sqlite_storage
+
+    try:
+        import sqlite3
+        from pathlib import Path
+
+        db_path = Path(SQLITE_DB_PATH)
+        if not db_path.exists():
+            return None
+
+        # Check if we have any data
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM status_snapshots")
+        count = cursor.fetchone()[0]
+        conn.close()
+
+        if count > 0:
+            _sqlite_storage = db_path
+            return _sqlite_storage
+    except Exception:
+        pass
+
+    return None
 
 app = FastAPI(
     title="CPO Analytics API",
@@ -650,7 +683,82 @@ async def get_live_status():
     """Get real-time network status for all CPOs.
 
     Shows current utilisation percentage across each network.
+    Uses collected data if available, falls back to demo data.
     """
+    # Try SQLite collected data first
+    db_path = get_sqlite_storage()
+    if db_path:
+        try:
+            import sqlite3
+            conn = sqlite3.connect(db_path)
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+
+            cursor.execute("""
+                WITH latest_status AS (
+                    SELECT
+                        cpo_slug,
+                        evse_id,
+                        status,
+                        MAX(captured_at) as captured_at
+                    FROM status_snapshots
+                    WHERE captured_at >= datetime('now', '-1 hour')
+                    GROUP BY cpo_slug, evse_id
+                )
+                SELECT
+                    cpo_slug,
+                    COUNT(*) as total_connectors,
+                    SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) as available,
+                    SUM(CASE WHEN status = 'occupied' THEN 1 ELSE 0 END) as in_use,
+                    SUM(CASE WHEN status = 'out_of_service' THEN 1 ELSE 0 END) as out_of_service,
+                    SUM(CASE WHEN status IN ('unknown', 'offline') THEN 1 ELSE 0 END) as offline,
+                    MAX(captured_at) as last_updated
+                FROM latest_status
+                GROUP BY cpo_slug
+            """)
+
+            rows = cursor.fetchall()
+            conn.close()
+
+            if rows:
+                # CPO name mapping
+                cpo_names = {
+                    "openchargemap": "Open Charge Map",
+                    "uk-ncr": "UK National Registry",
+                    "gridserve": "Gridserve Electric Highway",
+                    "ionity": "Ionity",
+                    "bp-pulse": "BP Pulse",
+                    "instavolt": "Instavolt",
+                    "tesla": "Tesla Supercharger",
+                }
+
+                data = []
+                for row in rows:
+                    total = row["total_connectors"]
+                    available = row["available"]
+                    in_use = row["in_use"]
+                    usable = available + in_use
+
+                    util_pct = (in_use / usable * 100) if usable > 0 else 0
+                    avail_pct = (usable / total * 100) if total > 0 else 0
+
+                    data.append(LiveNetworkStatus(
+                        cpo_name=cpo_names.get(row["cpo_slug"], row["cpo_slug"]),
+                        slug=row["cpo_slug"],
+                        total_connectors=total,
+                        available=available,
+                        in_use=in_use,
+                        out_of_service=row["out_of_service"],
+                        offline=row["offline"],
+                        utilisation_percent=round(util_pct, 1),
+                        availability_percent=round(avail_pct, 1),
+                        last_updated=row["last_updated"],
+                    ))
+
+                return sorted(data, key=lambda x: x.utilisation_percent, reverse=True)
+        except Exception:
+            pass  # Fall through to demo data
+
     if DEMO_MODE:
         return generate_demo_live_status()
 
@@ -658,7 +766,6 @@ async def get_live_status():
     if not engine:
         return generate_demo_live_status()
 
-    # Real database query would go here
     return generate_demo_live_status()
 
 
