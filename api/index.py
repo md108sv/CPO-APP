@@ -17,7 +17,102 @@ from pydantic import BaseModel
 # Check if we're in demo mode (no database)
 DEMO_MODE = os.environ.get("DEMO_MODE", "true").lower() == "true"
 DATABASE_URL = os.environ.get("DATABASE_URL")
+SUPABASE_DB_URL = os.environ.get("SUPABASE_DB_URL")
 SQLITE_DB_PATH = os.environ.get("SQLITE_DB_PATH", "data/charger_status.db")
+
+
+def get_supabase_connection():
+    """Get Supabase PostgreSQL connection if available."""
+    if not SUPABASE_DB_URL:
+        return None
+
+    try:
+        import pg8000
+        import urllib.parse
+        # Parse connection string: postgresql://user:pass@host:port/dbname
+        parsed = urllib.parse.urlparse(SUPABASE_DB_URL)
+        conn = pg8000.connect(
+            user=parsed.username,
+            password=urllib.parse.unquote(parsed.password) if parsed.password else None,
+            host=parsed.hostname,
+            port=parsed.port or 5432,
+            database=parsed.path.lstrip('/'),
+        )
+        return conn
+    except Exception:
+        return None
+
+
+def query_supabase_live_status():
+    """Query live status from Supabase."""
+    conn = get_supabase_connection()
+    if not conn:
+        return None
+
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            WITH latest_status AS (
+                SELECT DISTINCT ON (cpo_name, evse_id)
+                    cpo_name,
+                    cpo_slug,
+                    evse_id,
+                    status,
+                    captured_at
+                FROM status_snapshots
+                WHERE captured_at >= NOW() - INTERVAL '2 hours'
+                ORDER BY cpo_name, evse_id, captured_at DESC
+            )
+            SELECT
+                cpo_name,
+                COALESCE(cpo_slug, 'unknown') as cpo_slug,
+                COUNT(*) as total_connectors,
+                COUNT(*) FILTER (WHERE status = 'available') as available,
+                COUNT(*) FILTER (WHERE status = 'occupied') as in_use,
+                COUNT(*) FILTER (WHERE status = 'out_of_service') as out_of_service,
+                COUNT(*) FILTER (WHERE status IN ('unknown', 'offline')) as offline,
+                MAX(captured_at) as last_updated
+            FROM latest_status
+            GROUP BY cpo_name, cpo_slug
+            ORDER BY COUNT(*) DESC
+        """)
+
+        rows = cursor.fetchall()
+        conn.close()
+
+        if not rows:
+            return None
+
+        results = []
+        for row in rows:
+            cpo_name, cpo_slug, total, available, in_use, oos, offline, last_updated = row
+            usable = available + in_use
+            util_pct = (in_use / usable * 100) if usable > 0 else 0
+            avail_pct = (usable / total * 100) if total > 0 else 0
+
+            results.append({
+                "cpo_name": cpo_name or "Unknown",
+                "slug": cpo_slug,
+                "total_connectors": total,
+                "available": available,
+                "in_use": in_use,
+                "out_of_service": oos,
+                "offline": offline,
+                "utilisation_percent": round(util_pct, 1),
+                "availability_percent": round(avail_pct, 1),
+                "last_updated": last_updated.isoformat() if last_updated else None,
+            })
+
+        return results
+    except Exception as e:
+        print(f"Supabase query error: {e}")
+        return None
+    finally:
+        try:
+            conn.close()
+        except:
+            pass
+
 
 # Try to load SQLite storage for collected data
 _sqlite_storage = None
@@ -685,7 +780,12 @@ async def get_live_status():
     Shows current utilisation percentage across each network.
     Uses collected data if available, falls back to demo data.
     """
-    # Try SQLite collected data first
+    # Try Supabase first (cloud database with collected data)
+    supabase_data = query_supabase_live_status()
+    if supabase_data:
+        return [LiveNetworkStatus(**item) for item in supabase_data]
+
+    # Try SQLite collected data
     db_path = get_sqlite_storage()
     if db_path:
         try:

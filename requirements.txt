@@ -1,4 +1,4 @@
 # Minimal requirements for Vercel serverless
-# Only what's needed for demo mode API
 fastapi>=0.104.0
 pydantic>=2.5.0
+pg8000>=1.30.0  # Pure Python PostgreSQL driver for Supabase
