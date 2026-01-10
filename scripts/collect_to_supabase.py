@@ -16,8 +16,9 @@ from datetime import datetime, timezone
 from typing import Optional
 import httpx
 
-# Database URL from environment
+# Environment variables
 DATABASE_URL = os.environ.get("SUPABASE_DB_URL")
+OCM_API_KEY = os.environ.get("OCM_API_KEY")
 
 # Request configuration
 HEADERS = {
@@ -88,6 +89,13 @@ def fetch_open_charge_map() -> list[dict]:
         "verbose": "false",
         "minpowerkw": 50,  # Fast chargers and above
     }
+
+    # Add API key if available
+    if OCM_API_KEY:
+        params["key"] = OCM_API_KEY
+        print("Using OCM API key")
+    else:
+        print("Warning: No OCM_API_KEY set - API may reject requests")
 
     try:
         with httpx.Client(timeout=TIMEOUT) as client:

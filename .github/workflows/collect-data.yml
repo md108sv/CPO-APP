@@ -26,5 +26,6 @@ jobs:
       - name: Run collector
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          OCM_API_KEY: ${{ secrets.OCM_API_KEY }}
         run: |
           python scripts/collect_to_supabase.py
