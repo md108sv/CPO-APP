@@ -1,10 +1,4 @@
-# Requirements for Vercel deployment
+# Minimal requirements for Vercel serverless
+# Only what's needed for demo mode API
 fastapi>=0.104.0
 pydantic>=2.5.0
-uvicorn>=0.24.0
-
-# Optional: Only needed if connecting to real database
-# Uncomment these if you set up a hosted PostgreSQL
-# sqlalchemy>=2.0.0
-# psycopg2-binary>=2.9.0
-# pandas>=2.1.0

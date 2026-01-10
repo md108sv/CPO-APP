@@ -1,0 +1,17 @@
+# Ignore heavy Python packages and source files
+src/
+tests/
+migrations/
+config/
+data/
+docs/
+*.md
+!README.md
+pyproject.toml
+alembic.ini
+docker-compose.yml
+Dockerfile
+.env*
+__pycache__/
+*.pyc
+.git/
