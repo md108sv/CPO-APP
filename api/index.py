@@ -77,6 +77,33 @@ class StatusDistribution(BaseModel):
     count: int
 
 
+class LiveNetworkStatus(BaseModel):
+    """Real-time network status for a CPO."""
+    cpo_name: str
+    slug: str
+    total_connectors: int
+    available: int
+    in_use: int
+    out_of_service: int
+    offline: int
+    utilisation_percent: float  # in_use / (available + in_use) * 100
+    availability_percent: float  # (available + in_use) / total * 100
+    last_updated: str
+
+
+class EVSESessionData(BaseModel):
+    """Session data for an EVSE."""
+    evse_id: str
+    site_name: str
+    cpo_name: str
+    connector_count: int
+    sessions_today: int
+    sessions_yesterday: int
+    sessions_7day_avg: float
+    avg_session_duration_mins: float
+    total_energy_kwh: Optional[float] = None
+
+
 # Demo data generators
 def generate_demo_cpos() -> list[CPOSummary]:
     """Generate realistic demo CPO data."""
@@ -304,6 +331,128 @@ def generate_demo_status() -> list[StatusDistribution]:
     return data
 
 
+def generate_demo_live_status() -> list[LiveNetworkStatus]:
+    """Generate real-time network status for each CPO."""
+    cpos = [
+        ("Gridserve Electric Highway", "gridserve", 380),
+        ("Ionity", "ionity", 312),
+        ("BP Pulse", "bp-pulse", 420),
+        ("Instavolt", "instavolt", 900),
+        ("Tesla Supercharger", "tesla", 680),
+        ("Shell Recharge", "shell-recharge", 180),
+        ("Osprey", "osprey", 240),
+        ("Fastned", "fastned", 100),
+        ("MFG EV Power", "mfg", 180),
+        ("GeniePoint", "geniepoint", 160),
+    ]
+
+    now = datetime.utcnow()
+    hour = now.hour
+    # Higher utilisation during day
+    base_util = 0.25 + 0.35 * max(0, 1 - abs(hour - 14) / 10)
+
+    data = []
+    for name, slug, total in cpos:
+        # Vary by CPO
+        cpo_factor = {"tesla": 1.3, "ionity": 1.2, "gridserve": 1.1}.get(slug, 1.0)
+        util_rate = min(0.85, base_util * cpo_factor * random.uniform(0.8, 1.2))
+
+        available = int(total * random.uniform(0.55, 0.75))
+        in_use = int(total * util_rate * random.uniform(0.9, 1.1))
+        oos = int(total * random.uniform(0.02, 0.06))
+        offline = max(0, total - available - in_use - oos)
+
+        # Recalculate to ensure total matches
+        actual_total = available + in_use + oos + offline
+
+        usable = available + in_use
+        util_pct = (in_use / usable * 100) if usable > 0 else 0
+        avail_pct = (usable / actual_total * 100) if actual_total > 0 else 0
+
+        data.append(LiveNetworkStatus(
+            cpo_name=name,
+            slug=slug,
+            total_connectors=actual_total,
+            available=available,
+            in_use=in_use,
+            out_of_service=oos,
+            offline=offline,
+            utilisation_percent=round(util_pct, 1),
+            availability_percent=round(avail_pct, 1),
+            last_updated=now.isoformat(),
+        ))
+
+    return sorted(data, key=lambda x: x.utilisation_percent, reverse=True)
+
+
+def generate_demo_evse_sessions() -> list[EVSESessionData]:
+    """Generate session data per EVSE."""
+    evses = [
+        # (evse_id, site_name, cpo_name, connector_count)
+        ("GS-RUG-001", "Rugby Services", "Gridserve", 4),
+        ("GS-RUG-002", "Rugby Services", "Gridserve", 4),
+        ("GS-COB-001", "Cobham Services", "Gridserve", 6),
+        ("GS-COB-002", "Cobham Services", "Gridserve", 6),
+        ("ION-WET-001", "Wetherby Services", "Ionity", 6),
+        ("ION-BEA-001", "Beaconsfield Services", "Ionity", 6),
+        ("ION-GLA-001", "Ionity Glasgow", "Ionity", 6),
+        ("BP-SMM-001", "South Mimms", "BP Pulse", 5),
+        ("BP-SMM-002", "South Mimms", "BP Pulse", 5),
+        ("BP-CAR-001", "BP Pulse Cardiff", "BP Pulse", 4),
+        ("INS-PUR-001", "Tesco Purley", "Instavolt", 2),
+        ("INS-MAN-001", "Lidl Manchester", "Instavolt", 2),
+        ("INS-LEE-001", "McDonalds Leeds", "Instavolt", 2),
+        ("INS-SWA-001", "Instavolt Swansea", "Instavolt", 2),
+        ("TSL-PRK-001", "Tesla London Park Royal", "Tesla", 10),
+        ("TSL-PRK-002", "Tesla London Park Royal", "Tesla", 10),
+        ("TSL-REA-001", "Tesla Reading", "Tesla", 6),
+        ("TSL-REA-002", "Tesla Reading", "Tesla", 6),
+        ("TSL-BRI-001", "Tesla Bristol", "Tesla", 8),
+        ("TSL-BRI-002", "Tesla Bristol", "Tesla", 8),
+        ("TSL-EDI-001", "Tesla Edinburgh", "Tesla", 6),
+        ("TSL-MAN-001", "Tesla Manchester Trafford", "Tesla", 12),
+        ("TSL-MAN-002", "Tesla Manchester Trafford", "Tesla", 12),
+        ("TSL-CAM-001", "Tesla Cambridge", "Tesla", 8),
+        ("SHL-FUL-001", "Shell Fulham", "Shell Recharge", 6),
+        ("OSP-CRO-001", "Osprey Croydon", "Osprey", 4),
+        ("OSP-LIV-001", "Osprey Liverpool", "Osprey", 4),
+        ("FST-SUN-001", "Fastned Sunderland", "Fastned", 4),
+        ("MFG-GRA-001", "MFG Grantham", "MFG EV Power", 6),
+        ("GEN-NOR-001", "GeniePoint Norwich", "GeniePoint", 2),
+    ]
+
+    data = []
+    for evse_id, site_name, cpo_name, connectors in evses:
+        # Base sessions depends on connector count and CPO popularity
+        cpo_factor = {"Tesla": 1.4, "Ionity": 1.3, "Gridserve": 1.2, "Instavolt": 1.0}.get(cpo_name, 0.9)
+        base_sessions = connectors * 3 * cpo_factor
+
+        sessions_today = int(base_sessions * random.uniform(0.7, 1.3))
+        sessions_yesterday = int(base_sessions * random.uniform(0.8, 1.2))
+        sessions_7day_avg = round(base_sessions * random.uniform(0.9, 1.1), 1)
+
+        # Average session duration (20-45 mins for ultra-rapid)
+        avg_duration = random.uniform(22, 42)
+
+        # Estimate energy: ~1kWh per minute at ~150kW average
+        avg_power = random.uniform(80, 180)
+        total_energy = sessions_today * avg_duration * (avg_power / 60)
+
+        data.append(EVSESessionData(
+            evse_id=evse_id,
+            site_name=site_name,
+            cpo_name=cpo_name,
+            connector_count=connectors,
+            sessions_today=sessions_today,
+            sessions_yesterday=sessions_yesterday,
+            sessions_7day_avg=sessions_7day_avg,
+            avg_session_duration_mins=round(avg_duration, 1),
+            total_energy_kwh=round(total_energy, 1),
+        ))
+
+    return sorted(data, key=lambda x: x.sessions_today, reverse=True)
+
+
 # Database functions (for when not in demo mode)
 def get_db_connection():
     """Get database connection."""
@@ -494,6 +643,63 @@ async def get_status_distribution():
     """
     df = pd.read_sql(query, engine)
     return [StatusDistribution(**row) for row in df.to_dict("records")]
+
+
+@app.get("/api/live-status", response_model=list[LiveNetworkStatus])
+async def get_live_status():
+    """Get real-time network status for all CPOs.
+
+    Shows current utilisation percentage across each network.
+    """
+    if DEMO_MODE:
+        return generate_demo_live_status()
+
+    engine = get_db_connection()
+    if not engine:
+        return generate_demo_live_status()
+
+    # Real database query would go here
+    return generate_demo_live_status()
+
+
+@app.get("/api/evse-sessions", response_model=list[EVSESessionData])
+async def get_evse_sessions(
+    cpo: Optional[str] = Query(default=None),
+    site: Optional[str] = Query(default=None),
+):
+    """Get session counts per EVSE.
+
+    Shows daily charging sessions for each EVSE.
+    """
+    if DEMO_MODE:
+        data = generate_demo_evse_sessions()
+        # Filter if requested
+        if cpo:
+            cpo_map = {
+                "gridserve": "Gridserve",
+                "ionity": "Ionity",
+                "bp-pulse": "BP Pulse",
+                "instavolt": "Instavolt",
+                "tesla": "Tesla",
+                "shell-recharge": "Shell Recharge",
+                "osprey": "Osprey",
+                "fastned": "Fastned",
+                "mfg": "MFG EV Power",
+                "geniepoint": "GeniePoint",
+            }
+            filter_cpo = cpo_map.get(cpo)
+            if filter_cpo:
+                data = [d for d in data if d.cpo_name == filter_cpo]
+        if site:
+            data = [d for d in data if site.lower() in d.site_name.lower()]
+        return data
+
+    engine = get_db_connection()
+    if not engine:
+        return generate_demo_evse_sessions()
+
+    # Real database query would go here
+    return generate_demo_evse_sessions()
 
 
 # For local development

@@ -250,6 +250,84 @@
         .util-medium { background: #f59e0b; }
         .util-high { background: #ef4444; }
 
+        .live-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1rem;
+        }
+
+        .live-card {
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 0.75rem;
+            padding: 1.25rem;
+            transition: all 0.2s;
+        }
+
+        .live-card:hover {
+            border-color: #3b82f6;
+            transform: translateY(-2px);
+        }
+
+        .live-card .cpo-name {
+            font-weight: 600;
+            font-size: 1rem;
+            margin-bottom: 0.75rem;
+            color: #f8fafc;
+        }
+
+        .live-card .util-display {
+            display: flex;
+            align-items: baseline;
+            gap: 0.5rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .live-card .util-percent {
+            font-size: 2.5rem;
+            font-weight: 700;
+        }
+
+        .live-card .util-label {
+            font-size: 0.875rem;
+            color: #94a3b8;
+        }
+
+        .live-card .stats-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: #94a3b8;
+            padding-top: 0.75rem;
+            border-top: 1px solid #334155;
+        }
+
+        .live-card .stat {
+            text-align: center;
+        }
+
+        .live-card .stat-value {
+            font-weight: 600;
+            color: #e2e8f0;
+            font-size: 1rem;
+        }
+
+        .live-card .stat-label {
+            font-size: 0.7rem;
+            text-transform: uppercase;
+        }
+
+        .util-color-low { color: #22c55e; }
+        .util-color-medium { color: #f59e0b; }
+        .util-color-high { color: #ef4444; }
+
+        .refresh-time {
+            font-size: 0.75rem;
+            color: #64748b;
+            text-align: right;
+            margin-top: 1rem;
+        }
+
         @media (max-width: 768px) {
             .container {
                 padding: 1rem;
@@ -316,14 +394,33 @@
 
         <!-- Tabs -->
         <div class="tabs">
-            <button class="tab active" data-tab="overview">Overview</button>
+            <button class="tab active" data-tab="live">Live Status</button>
+            <button class="tab" data-tab="overview">Overview</button>
+            <button class="tab" data-tab="sessions">Sessions</button>
             <button class="tab" data-tab="trends">Utilisation Trends</button>
             <button class="tab" data-tab="sites">Site Map</button>
             <button class="tab" data-tab="profiles">Load Profiles</button>
         </div>
 
+        <!-- Tab Content: Live Status -->
+        <div class="tab-content active" id="tab-live">
+            <div class="chart-grid">
+                <div class="chart-card full-width">
+                    <h3>Live Network Utilisation</h3>
+                    <p style="color: #94a3b8; margin-bottom: 1rem; font-size: 0.875rem;">
+                        Real-time percentage of chargers currently in use across each network
+                    </p>
+                    <div id="live-status-grid" class="live-grid"></div>
+                </div>
+                <div class="chart-card full-width">
+                    <h3>Network Status Breakdown</h3>
+                    <div class="chart-container" id="chart-live-bars"></div>
+                </div>
+            </div>
+        </div>
+
         <!-- Tab Content: Overview -->
-        <div class="tab-content active" id="tab-overview">
+        <div class="tab-content" id="tab-overview">
             <div class="chart-grid">
                 <div class="chart-card">
                     <h3>Connector Count by CPO</h3>
@@ -336,6 +433,27 @@
                 <div class="chart-card full-width">
                     <h3>CPO Network Summary</h3>
                     <div class="table-container" id="cpo-table"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab Content: Sessions -->
+        <div class="tab-content" id="tab-sessions">
+            <div class="chart-grid">
+                <div class="chart-card full-width">
+                    <h3>Daily Sessions per EVSE</h3>
+                    <p style="color: #94a3b8; margin-bottom: 1rem; font-size: 0.875rem;">
+                        Charging sessions per EVSE showing today, yesterday, and 7-day average
+                    </p>
+                    <div class="table-container" id="sessions-table"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Sessions by CPO</h3>
+                    <div class="chart-container" id="chart-sessions-cpo"></div>
+                </div>
+                <div class="chart-card">
+                    <h3>Average Session Duration</h3>
+                    <div class="chart-container" id="chart-session-duration"></div>
                 </div>
             </div>
         </div>
@@ -816,16 +934,186 @@
             }
         }
 
+        // Load live status
+        async function loadLiveStatus() {
+            try {
+                const response = await fetch(`${API_BASE}/live-status`);
+                const data = await response.json();
+
+                // Update live status grid
+                const grid = document.getElementById('live-status-grid');
+                grid.innerHTML = data.map(cpo => {
+                    const utilClass = cpo.utilisation_percent < 40 ? 'util-color-low' :
+                                     cpo.utilisation_percent < 70 ? 'util-color-medium' : 'util-color-high';
+                    return `
+                        <div class="live-card">
+                            <div class="cpo-name">${cpo.cpo_name}</div>
+                            <div class="util-display">
+                                <span class="util-percent ${utilClass}">${cpo.utilisation_percent.toFixed(1)}%</span>
+                                <span class="util-label">in use</span>
+                            </div>
+                            <div class="stats-row">
+                                <div class="stat">
+                                    <div class="stat-value" style="color: #22c55e;">${cpo.available}</div>
+                                    <div class="stat-label">Available</div>
+                                </div>
+                                <div class="stat">
+                                    <div class="stat-value" style="color: #3b82f6;">${cpo.in_use}</div>
+                                    <div class="stat-label">In Use</div>
+                                </div>
+                                <div class="stat">
+                                    <div class="stat-value" style="color: #ef4444;">${cpo.out_of_service}</div>
+                                    <div class="stat-label">Fault</div>
+                                </div>
+                                <div class="stat">
+                                    <div class="stat-value">${cpo.total_connectors}</div>
+                                    <div class="stat-label">Total</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                // Add refresh time
+                grid.innerHTML += `<div class="refresh-time">Last updated: ${new Date().toLocaleTimeString()}</div>`;
+
+                // Update live bars chart
+                const chartData = [{
+                    x: data.map(d => d.cpo_name),
+                    y: data.map(d => d.utilisation_percent),
+                    type: 'bar',
+                    marker: {
+                        color: data.map(d =>
+                            d.utilisation_percent < 40 ? '#22c55e' :
+                            d.utilisation_percent < 70 ? '#f59e0b' : '#ef4444'
+                        ),
+                    },
+                    text: data.map(d => `${d.utilisation_percent.toFixed(1)}%`),
+                    textposition: 'outside',
+                }];
+
+                Plotly.newPlot('chart-live-bars', chartData, {
+                    ...plotlyLayout,
+                    xaxis: { ...plotlyLayout.xaxis, tickangle: -45 },
+                    yaxis: { ...plotlyLayout.yaxis, title: 'Utilisation %', range: [0, 100] },
+                }, plotlyConfig);
+
+            } catch (error) {
+                console.error('Error loading live status:', error);
+            }
+        }
+
+        // Load EVSE sessions
+        async function loadSessions() {
+            try {
+                const cpo = document.getElementById('cpo-filter').value;
+                const url = `${API_BASE}/evse-sessions${cpo ? `?cpo=${cpo}` : ''}`;
+                const response = await fetch(url);
+                const data = await response.json();
+
+                // Sessions table
+                const table = `
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>EVSE ID</th>
+                                <th>Site</th>
+                                <th>CPO</th>
+                                <th>Connectors</th>
+                                <th>Today</th>
+                                <th>Yesterday</th>
+                                <th>7-Day Avg</th>
+                                <th>Avg Duration</th>
+                                <th>Energy (kWh)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${data.slice(0, 20).map(s => `
+                                <tr>
+                                    <td><code>${s.evse_id}</code></td>
+                                    <td>${s.site_name}</td>
+                                    <td>${s.cpo_name}</td>
+                                    <td>${s.connector_count}</td>
+                                    <td><strong>${s.sessions_today}</strong></td>
+                                    <td>${s.sessions_yesterday}</td>
+                                    <td>${s.sessions_7day_avg}</td>
+                                    <td>${s.avg_session_duration_mins} min</td>
+                                    <td>${s.total_energy_kwh?.toLocaleString() || '-'}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+                document.getElementById('sessions-table').innerHTML = table;
+
+                // Sessions by CPO chart
+                const byCPO = {};
+                data.forEach(d => {
+                    if (!byCPO[d.cpo_name]) byCPO[d.cpo_name] = 0;
+                    byCPO[d.cpo_name] += d.sessions_today;
+                });
+
+                const cpoNames = Object.keys(byCPO);
+                const cpoSessions = Object.values(byCPO);
+
+                Plotly.newPlot('chart-sessions-cpo', [{
+                    x: cpoNames,
+                    y: cpoSessions,
+                    type: 'bar',
+                    marker: { color: '#3b82f6' },
+                }], {
+                    ...plotlyLayout,
+                    xaxis: { ...plotlyLayout.xaxis, tickangle: -45 },
+                    yaxis: { ...plotlyLayout.yaxis, title: 'Sessions Today' },
+                }, plotlyConfig);
+
+                // Session duration by CPO
+                const durationByCPO = {};
+                const countByCPO = {};
+                data.forEach(d => {
+                    if (!durationByCPO[d.cpo_name]) {
+                        durationByCPO[d.cpo_name] = 0;
+                        countByCPO[d.cpo_name] = 0;
+                    }
+                    durationByCPO[d.cpo_name] += d.avg_session_duration_mins;
+                    countByCPO[d.cpo_name]++;
+                });
+
+                const avgDurations = cpoNames.map(cpo =>
+                    durationByCPO[cpo] / countByCPO[cpo]
+                );
+
+                Plotly.newPlot('chart-session-duration', [{
+                    x: cpoNames,
+                    y: avgDurations,
+                    type: 'bar',
+                    marker: { color: '#8b5cf6' },
+                }], {
+                    ...plotlyLayout,
+                    xaxis: { ...plotlyLayout.xaxis, tickangle: -45 },
+                    yaxis: { ...plotlyLayout.yaxis, title: 'Avg Duration (min)' },
+                }, plotlyConfig);
+
+            } catch (error) {
+                console.error('Error loading sessions:', error);
+            }
+        }
+
         // Load all data
         async function loadAllData() {
             await Promise.all([
+                loadLiveStatus(),
                 loadCPOs(),
                 loadStatus(),
                 loadUtilisation(),
                 loadSites(),
                 loadProfiles(),
+                loadSessions(),
             ]);
         }
+
+        // Auto-refresh live status every 30 seconds
+        setInterval(loadLiveStatus, 30000);
 
         // Initialize
         loadAllData();
