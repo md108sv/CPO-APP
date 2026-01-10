@@ -84,10 +84,10 @@ def fetch_open_charge_map() -> list[dict]:
     params = {
         "output": "json",
         "countrycode": "GB",
-        "maxresults": 2000,
+        "maxresults": 5000,
         "compact": "true",
         "verbose": "false",
-        "minpowerkw": 50,  # Fast chargers and above
+        "minpowerkw": 100,  # Ultra-rapid chargers only (100kW+)
     }
 
     # Add API key if available
